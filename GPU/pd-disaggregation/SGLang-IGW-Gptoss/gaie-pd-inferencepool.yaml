@@ -1,0 +1,26 @@
+apiVersion: inference.networking.k8s.io/v1
+kind: InferencePool
+metadata:
+  annotations:
+    meta.helm.sh/release-name: gaie-pd
+    meta.helm.sh/release-namespace: llm-d-pd-8
+  labels:
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: gaie-pd-epp
+    app.kubernetes.io/version: v1.0.1
+  name: gaie-pd
+  namespace: llm-d-pd-8
+spec:
+  endpointPickerRef:
+    failureMode: FailClose
+    group: ""
+    kind: Service
+    name: gaie-pd-epp
+    port:
+      number: 9002
+  selector:
+    matchLabels:
+      llm-d.ai/inferenceServing: "true"
+      llm-d.ai/model: ms-pd-llm-d-modelservice
+  targetPorts:
+  - number: 8000

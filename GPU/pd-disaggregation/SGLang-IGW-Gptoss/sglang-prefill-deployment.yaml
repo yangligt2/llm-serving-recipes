@@ -1,0 +1,154 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  annotations:
+    deployment.kubernetes.io/revision: "15"
+    meta.helm.sh/release-name: ms-pd
+    meta.helm.sh/release-namespace: llm-d-pd-8
+  labels:
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/version: v0.2.0
+    helm.sh/chart: llm-d-modelservice-v0.2.11
+  name: sglang-1-ms-pd-llm-d-modelservice-prefill
+spec:
+  progressDeadlineSeconds: 600
+  replicas: 1
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      llm-d.ai/inferenceServing: "true"
+      llm-d.ai/model: ms-pd-llm-d-modelservice
+      llm-d.ai/role: prefill
+      llm-d.ai/guide: "pd-disaggregation"
+      llm-d.ai/inference-serving: "true"
+  strategy:
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+    type: RollingUpdate
+  template:
+    metadata:
+      annotations:
+        gke-gcsfuse/volumes: "true"
+        networking.gke.io/default-interface: eth0
+        networking.gke.io/interfaces: |
+          [
+            {"interfaceName":"eth0","network":"default"},
+            {"interfaceName":"eth2","network":"rdma-0"},
+            {"interfaceName":"eth3","network":"rdma-1"},
+            {"interfaceName":"eth4","network":"rdma-2"},
+            {"interfaceName":"eth5","network":"rdma-3"},
+            {"interfaceName":"eth6","network":"rdma-4"},
+            {"interfaceName":"eth7","network":"rdma-5"},
+            {"interfaceName":"eth8","network":"rdma-6"},
+            {"interfaceName":"eth9","network":"rdma-7"}
+          ]
+      labels:
+        llm-d.ai/inferenceServing: "true"
+        llm-d.ai/model: ms-pd-llm-d-modelservice
+        llm-d.ai/role: prefill
+        llm-d.ai/guide: "pd-disaggregation"
+        llm-d.ai/inference-serving: "true"
+    spec:
+      containers:
+      - args:
+        - |
+          source /usr/local/gib/scripts/set_nccl_env.sh
+          export LD_LIBRARY_PATH=/usr/local/nvidia/lib64:${LD_LIBRARY_PATH}
+          python3 -m sglang.launch_server \
+            --model-path /models/gpt-oss-120b \
+            --disaggregation-mode prefill \
+            --dist-init-addr ${PREFILL_IP?}:5000 \
+            --port 8000 \
+            --host 0.0.0.0 \
+            --log-level debug \
+            --disaggregation-transfer-backend nixl \
+            --tp-size 8 \
+            --enable-metrics \
+            --disable-custom-all-reduce
+        command:
+        - /bin/bash
+        - -c
+        env:
+        - name: PREFILL_IP
+          valueFrom:
+            fieldRef:
+              fieldPath: status.podIP
+        - name: DP_SIZE
+          value: "1"
+        - name: TP_SIZE
+          value: "8"
+        - name: HF_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: HF_TOKEN
+              name: llm-d-hf-token
+        - name: CUDA_LAUNCH_BLOCKING
+          value: "1"
+        - name: TORCH_USE_CUDA_DSA
+          value: "1"
+        - name: TRITON_PTXAS_DEBUG
+          value: "1"
+        - name: TORCH_COMPILE_DEBUG
+          value: "1"
+        - name: NCCL_DEBUG
+          value: "INFO"
+        image: docker.io/lmsysorg/sglang:latest
+        imagePullPolicy: IfNotPresent
+        name: sglang
+        ports:
+        - containerPort: 8000
+          name: sglang
+          protocol: TCP
+        resources:
+          limits:
+            cpu: "128"
+            memory: 1Ti
+            nvidia.com/gpu: "8"
+          requests:
+            cpu: "128"
+            memory: 1Ti
+            nvidia.com/gpu: "8"
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+        volumeMounts:
+        - mountPath: /usr/local/nvidia
+          name: library-dir-host
+        - mountPath: /usr/local/gib
+          name: gib
+        - mountPath: /.config
+          name: metrics-volume
+        - mountPath: /dev/shm
+          name: shm
+        - mountPath: /.cache
+          name: torch-compile-cache
+        - name: model-volume
+          mountPath: /models
+          readOnly: true
+      dnsPolicy: ClusterFirst
+      restartPolicy: Always
+      schedulerName: default-scheduler
+      securityContext: {}
+      serviceAccount: ms-pd-llm-d-modelservice
+      serviceAccountName: ms-pd-llm-d-modelservice
+      terminationGracePeriodSeconds: 30
+      volumes:
+      - emptyDir:
+          medium: Memory
+          sizeLimit: 250Gi
+        name: shm
+      - hostPath:
+          path: /home/kubernetes/bin/nvidia
+          type: ""
+        name: library-dir-host
+      - hostPath:
+          path: /home/kubernetes/bin/gib
+          type: ""
+        name: gib
+      - emptyDir: {}
+        name: metrics-volume
+      - emptyDir: {}
+        name: torch-compile-cache
+      - name: model-volume
+        persistentVolumeClaim:
+          claimName: gcs-model-pvc
