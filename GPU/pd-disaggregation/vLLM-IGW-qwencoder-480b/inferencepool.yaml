@@ -1,0 +1,22 @@
+apiVersion: inference.networking.k8s.io/v1
+kind: InferencePool
+metadata:
+  generation: 1
+  labels:
+    app.kubernetes.io/name: gaie-pd-epp
+    app.kubernetes.io/version: v1.3.0
+  name: gaie-pd
+spec:
+  endpointPickerRef:
+    failureMode: FailClose
+    group: ""
+    kind: Service
+    name: gaie-pd-epp
+    port:
+      number: 9002
+  selector:
+    matchLabels:
+      llm-d.ai/guide: pd-disaggregation
+      llm-d.ai/inference-serving: "true"
+  targetPorts:
+  - number: 8000
